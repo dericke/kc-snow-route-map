@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Unofficial King County Metro Snow Route Map</title>
+        <link
+            rel="stylesheet"
+            href="https://unpkg.com/maplibre-gl@^6.23.1/dist/maplibre-gl.css"
+        />
+    </head>
+    <body>
+        <h1>The Unofficial King County Metro Snow Route Map</h1>
+        <div
+            id="map"
+            style="height: calc(100vh - 100px)"
+        ></div>
+        <script type="module">
+            import { Map as MaplibreMap } from "https://unpkg.com/maplibre-gl@^6.23.1/dist/maplibre-gl.mjs";
+
+            const map = new MaplibreMap({
+                container: "map",
+                zoom: 10,
+                center: [-122.3257, 47.5726],
+                hash: true,
+                style: "https://api.protomaps.com/styles/v5/light/en.json?key=2d37dc3aa1c7dd6c",
+            });
+        </script>
+    </body>
+</html>
