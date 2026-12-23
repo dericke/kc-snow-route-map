@@ -41,15 +41,31 @@
                     type: "geojson",
                     data: "data/reroutes.geojson",
                 });
+                map.addSource("routes", {
+                    type: "geojson",
+                    data: "data/routes.geojson",
+                });
                 map.addLayer({
-                    id: "rereoutes",
+                    id: "reroutes",
                     type: "line",
                     source: "reroutes",
                     layout: {
                         "line-join": "round",
                     },
                     paint: {
-                        "line-color": "red",
+                        "line-color": "blue",
+                        "line-width": 2,
+                    },
+                });
+                map.addLayer({
+                    id: "routes",
+                    type: "line",
+                    source: "routes",
+                    layout: {
+                        "line-join": "round",
+                    },
+                    paint: {
+                        "line-color": "yellow",
                         "line-width": 2,
                     },
                 });
