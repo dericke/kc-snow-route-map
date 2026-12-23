@@ -36,6 +36,24 @@
                 hash: true,
                 style: "https://api.protomaps.com/styles/v5/light/en.json?key=2d37dc3aa1c7dd6c",
             });
+            map.on("load", () => {
+                map.addSource("reroutes", {
+                    type: "geojson",
+                    data: "data/reroutes.geojson",
+                });
+                map.addLayer({
+                    id: "rereoutes",
+                    type: "line",
+                    source: "reroutes",
+                    layout: {
+                        "line-join": "round",
+                    },
+                    paint: {
+                        "line-color": "red",
+                        "line-width": 2,
+                    },
+                });
+            });
         </script>
     </body>
 </html>
