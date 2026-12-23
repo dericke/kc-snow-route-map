@@ -8,13 +8,24 @@
             rel="stylesheet"
             href="https://unpkg.com/maplibre-gl@^6.23.1/dist/maplibre-gl.css"
         />
+        <style>
+            body {
+                display: flex;
+                flex-direction: column;
+                height: 100dvh;
+                margin: 0;
+            }
+            h1 {
+                margin: 16px;
+            }
+            #map {
+                flex: 1;
+            }
+        </style>
     </head>
     <body>
         <h1>The Unofficial King County Metro Snow Route Map</h1>
-        <div
-            id="map"
-            style="height: calc(100vh - 100px)"
-        ></div>
+        <div id="map"></div>
         <script type="module">
             import { Map as MaplibreMap } from "https://unpkg.com/maplibre-gl@^6.23.1/dist/maplibre-gl.mjs";
 
