@@ -1,69 +1,103 @@
+"""Build data/routes.geojson (normal route paths) from Metro's static GTFS.
+
+Usage:
+    uv run --no-project scripts/gtfs_convert.py              # download current feed
+    uv run --no-project scripts/gtfs_convert.py feed.zip     # use a saved feed
+
+Writes one LineString per route, direction and path variant. Properties:
+    route         public name, e.g. "131" or "C Line"
+    RTE_NUM       integer matching RTE_NUM in reroutes.geojson, or null
+    direction_id  GTFS direction, 0 or 1
+    headsign      most common headsign on this variant
+    trips         trips in the feed using this variant
+    main          true for the most used variant in its route and direction
+"""
+
 import csv
+import io
 import json
-from collections import defaultdict
+import sys
+import urllib.request
+import zipfile
+from collections import Counter, defaultdict
 from pathlib import Path
 
-source = Path("/tmp/kcm_gtfs/unzipped")
+FEED_URL = "https://metro.kingcounty.gov/GTFS/google_transit.zip"
+OUT_PATH = Path(__file__).resolve().parent.parent / "data" / "routes.geojson"
 
-with (source / "routes.txt").open(newline="") as fp:
-    # getting just the 131 for now
-    routereader = csv.DictReader(
-        fp,
-        delimiter=",",
-    )
-    route = next(
-        route for route in routereader if str(route["route_short_name"]) == "131"
-    )
+# The reroute layer numbers RapidRide lines 671 (A) to 676 (F). Inferred from
+# the sequence; only the C Line has been checked against its geometry.
+RAPIDRIDE = {f"{letter} Line": 671 + i for i, letter in enumerate("ABCDEF")}
 
-with (source / "trips.txt").open(newline="") as fp:
-    tripreader = csv.DictReader(
-        fp,
-        delimiter=",",
-    )
-    trips = [trip for trip in tripreader if trip["route_id"] == route["route_id"]]
 
-shape_ids = {trip["shape_id"] for trip in trips}
+def open_feed() -> zipfile.ZipFile:
+    if len(sys.argv) > 1:
+        return zipfile.ZipFile(sys.argv[1])
+    with urllib.request.urlopen(FEED_URL, timeout=120) as response:
+        return zipfile.ZipFile(io.BytesIO(response.read()))
 
-with (source / "shapes.txt").open(newline="") as fp:
-    shapereader = csv.DictReader(
-        fp,
-        delimiter=",",
-    )
-    shapes = [shape for shape in shapereader if shape["shape_id"] in shape_ids]
 
-shapes_collected = defaultdict(list)
+def read_table(feed: zipfile.ZipFile, name: str):
+    with feed.open(name) as raw:
+        yield from csv.DictReader(io.TextIOWrapper(raw, "utf-8-sig", newline=""))
 
-for shape in shapes:
-    shapes_collected[shape["shape_id"]].append(
-        (shape["shape_pt_lon"], shape["shape_pt_lat"], shape["shape_pt_sequence"])
-    )
 
-shapes_collected = {
-    shape_id: sorted(pts, key=lambda pt: int(pt[2]))
-    for shape_id, pts in shapes_collected.items()
-}
+def reroute_number(route: str) -> int | None:
+    return int(route) if route.isdigit() else RAPIDRIDE.get(route)
 
-features = []
-for shape_id, pts in shapes_collected.items():
-    geometry = {
-        "type": "LineString",
-        "coordinates": [
-            (float(shape_lon), float(shape_lat))
-            for (shape_lon, shape_lat, shape_seq) in pts
-        ],
-    }
-    features.append(
-        {
-            "type": "Feature",
-            "id": shape_id,
-            "geometry": geometry,
+
+def main() -> None:
+    with open_feed() as feed:
+        names = {
+            r["route_id"]: r["route_short_name"] for r in read_table(feed, "routes.txt")
         }
-    )
 
-fc = {
-    "type": "FeatureCollection",
-    "features": features,
-}
+        # (route_id, direction_id, shape_id) -> how often each headsign is used
+        variants = defaultdict(Counter)
+        for trip in read_table(feed, "trips.txt"):
+            if trip["shape_id"]:
+                key = (trip["route_id"], trip["direction_id"], trip["shape_id"])
+                variants[key][trip["trip_headsign"]] += 1
 
-with Path("../data/routes.geojson").open("w", encoding="utf-8") as fp:
-    json.dump(fc, fp)
+        points = defaultdict(list)
+        for p in read_table(feed, "shapes.txt"):
+            lon = round(float(p["shape_pt_lon"]), 6)
+            lat = round(float(p["shape_pt_lat"]), 6)
+            points[p["shape_id"]].append((int(p["shape_pt_sequence"]), lon, lat))
+
+    features = []
+    seen = set()
+    # Most used variant first, so the first one seen per direction is the main one
+    for (route_id, direction, shape_id), headsigns in sorted(
+        variants.items(), key=lambda item: (item[0][:2], -item[1].total(), item[0][2])
+    ):
+        route = names[route_id]
+        coordinates = [[lon, lat] for _, lon, lat in sorted(points[shape_id])]
+        if len(coordinates) < 2:
+            raise SystemExit(f"shape {shape_id} (route {route}) has no usable line")
+        features.append(
+            {
+                "type": "Feature",
+                "id": int(shape_id),
+                "properties": {
+                    "route": route,
+                    "RTE_NUM": reroute_number(route),
+                    "direction_id": int(direction),
+                    "headsign": headsigns.most_common(1)[0][0],
+                    "trips": headsigns.total(),
+                    "main": (route_id, direction) not in seen,
+                },
+                "geometry": {"type": "LineString", "coordinates": coordinates},
+            }
+        )
+        seen.add((route_id, direction))
+
+    collection = {"type": "FeatureCollection", "features": features}
+    with OUT_PATH.open("w", encoding="utf-8") as fp:
+        json.dump(collection, fp, ensure_ascii=False, separators=(",", ":"))
+        fp.write("\n")
+    print(f"wrote {len(features)} lines to {OUT_PATH}")
+
+
+if __name__ == "__main__":
+    main()
